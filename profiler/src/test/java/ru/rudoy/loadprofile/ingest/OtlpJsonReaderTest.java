@@ -89,6 +89,22 @@ class OtlpJsonReaderTest {
     }
 
     @Test
+    void dropsStorageAttributes() {
+        List<Span> parsed = reader.readSpans("""
+                {"resourceSpans": [{"resource": {"attributes": [
+                    {"key": "service.name", "value": {"stringValue": "catalog-service"}}]},
+                  "scopeSpans": [{"spans": [{
+                    "traceId": "aa", "spanId": "bb", "name": "GET",
+                    "startTimeUnixNano": "1000000000", "endTimeUnixNano": "2000000000",
+                    "attributes": [
+                      {"key": "@jaeger@storage.note", "value": {"stringValue": "kept by storage"}},
+                      {"key": "url.path", "value": {"stringValue": "/api/products"}}]}]}]}]}
+                """);
+
+        assertThat(parsed.get(0).attributes()).containsOnlyKeys("url.path");
+    }
+
+    @Test
     void emptyParentSpanIdMeansRoot() {
         List<Span> parsed = reader.readSpans("""
                 {"resourceSpans": [{"resource": {"attributes": [

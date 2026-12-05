@@ -8,6 +8,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Function;
 
 /**
  * Мини-сервер Jaeger для тестов: помнит пришедшие запросы и раздаёт
@@ -19,6 +20,7 @@ final class JaegerStub implements AutoCloseable {
     private final List<URI> requestUris = new CopyOnWriteArrayList<>();
     private volatile int status = 200;
     private volatile List<String> bodies = List.of("{\"result\":{\"resourceSpans\":[]}}");
+    private volatile Function<URI, String> responder;
 
     JaegerStub() throws IOException {
         server = HttpServer.create(new InetSocketAddress("localhost", 0), 0);
@@ -49,10 +51,18 @@ final class JaegerStub implements AutoCloseable {
         this.bodies = List.of(bodies);
     }
 
+    /** Ответ выбирается по запросу: так заглушка различает половины окна. */
+    void respondByRequest(Function<URI, String> responder) {
+        this.status = 200;
+        this.responder = responder;
+    }
+
     private void handle(HttpExchange exchange) throws IOException {
         requestUris.add(exchange.getRequestURI());
-        int index = Math.min(requestUris.size() - 1, bodies.size() - 1);
-        byte[] payload = bodies.get(index).getBytes(StandardCharsets.UTF_8);
+        String body = responder != null
+                ? responder.apply(exchange.getRequestURI())
+                : bodies.get(Math.min(requestUris.size() - 1, bodies.size() - 1));
+        byte[] payload = body.getBytes(StandardCharsets.UTF_8);
         exchange.getResponseHeaders().set("Content-Type", "application/json");
         exchange.sendResponseHeaders(status, payload.length);
         exchange.getResponseBody().write(payload);

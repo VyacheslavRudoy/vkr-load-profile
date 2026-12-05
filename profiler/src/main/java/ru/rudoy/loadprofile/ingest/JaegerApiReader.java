@@ -12,20 +12,39 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Выгружает спаны из Jaeger за указанное временное окно.
  * <p>
- * Jaeger 2.x отдаёт трассы по HTTP в OTLP JSON на {@code /api/v3/traces};
- * границы окна передаются параметрами {@code query.startTimeMin} и
- * {@code query.startTimeMax}. Выдача ограничена по числу трасс, поэтому
- * класс читает страницы до конца: пока в ответе есть {@code nextPageToken},
- * повторяет запрос с ним. Ответ приходит в конверте {@code result} — класс
+ * Jaeger 2.x отдаёт трассы по HTTP в OTLP JSON; адрес запроса —
+ * {@code /api/v3/traces}, начало и конец окна задаются параметрами
+ * {@code query.startTimeMin} и {@code query.startTimeMax}. Ответ приходит
+ * в конверте {@code result} — класс
  * снимает его и отдаёт содержимое готовому {@link OtlpJsonReader}.
+ * <p>
+ * Выдача ограничена по числу трасс. Проверенная версия (2.21.0) возвращает не
+ * более {@value #FULL_PAGE_TRACES} трасс за запрос и не помечает следующую
+ * страницу, поэтому полная страница читается как признак усечения: окно делится
+ * пополам, и половины выгружаются отдельно, пока страницы не перестанут
+ * заполняться. Границы половин перекрываются, повторно пришедшие спаны
+ * отбрасываются. Если сервер страницы всё же помечает ({@code nextPageToken}),
+ * страницы читаются до конца.
  */
 public final class JaegerApiReader implements TraceSource {
+
+    /** Столько трасс Jaeger 2.21.0 отдаёт за запрос; страница такого размера считается усечённой. */
+    static final int FULL_PAGE_TRACES = 100;
+
+    /** Окно короче этого не делится: усечение внутри него уже не устранить. */
+    private static final Duration MIN_WINDOW = Duration.ofMillis(100);
+
+    /** Перекрытие соседних половин: трасса, попавшая точно на границу, не теряется. */
+    private static final Duration OVERLAP = Duration.ofMillis(1);
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
@@ -39,10 +58,10 @@ public final class JaegerApiReader implements TraceSource {
         this.baseUri = URI.create(trimmed);
     }
 
-    /** Выгружает все спаны трасс, попадающих в окно. Пустое окно — пустой список. */
     @Override
     public List<Span> fetch(TimeWindow window) {
         List<Span> spans = new ArrayList<>();
+        int traces = 0;
         String pageToken = null;
         while (true) {
             // Двоеточия в метках времени разрешены в строке запроса, кодировать их не нужно
@@ -66,14 +85,35 @@ public final class JaegerApiReader implements TraceSource {
                         + ": " + excerpt(response.body()));
             }
             JsonNode payload = otlpPayload(response.body());
-            spans.addAll(otlpJson.readSpans(payload.toString()));
+            List<Span> page = otlpJson.readSpans(payload.toString());
+            spans.addAll(page);
+            traces += (int) page.stream().map(Span::traceId).distinct().count();
             pageToken = payload.has("nextPageToken") && !payload.path("nextPageToken").asText().isEmpty()
                     ? payload.path("nextPageToken").asText()
                     : null;
             if (pageToken == null) {
-                return spans;
+                break;
             }
         }
+        Duration length = Duration.between(window.from(), window.to());
+        if (traces == FULL_PAGE_TRACES && length.compareTo(MIN_WINDOW) > 0) {
+            Instant middle = window.from().plus(length.dividedBy(2));
+            return merge(fetch(new TimeWindow(window.from(), middle.plus(OVERLAP))),
+                    fetch(new TimeWindow(middle.minus(OVERLAP), window.to())));
+        }
+        return spans;
+    }
+
+    /** Оставляет по одному спану с данным идентификатором из двух половин. */
+    private static List<Span> merge(List<Span> first, List<Span> second) {
+        Map<String, Span> unique = new LinkedHashMap<>();
+        for (Span span : first) {
+            unique.putIfAbsent(span.traceId() + "/" + span.spanId(), span);
+        }
+        for (Span span : second) {
+            unique.putIfAbsent(span.traceId() + "/" + span.spanId(), span);
+        }
+        return List.copyOf(unique.values());
     }
 
     /**
