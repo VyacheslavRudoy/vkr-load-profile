@@ -5,6 +5,7 @@
 # при заданном темпе, а не сравнивается с фиксированным эталоном.
 #
 #   RATE=24 scripts/run-load-test.sh
+#   OUTDIR=results/soak-48spm RATE=48 DURATION=1800 scripts/run-load-test.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -56,7 +57,8 @@ build_profile() {
   echo "$out" | grep -ao 'id=[0-9]*' | head -1 | cut -d= -f2
 }
 
-OUTDIR="results/load-${RATE}spm"
+# каталог задаётся отдельно: прогоны с одним темпом, но разной длительностью не должны затирать друг друга
+OUTDIR="${OUTDIR:-results/load-${RATE}spm}"
 mkdir -p "$OUTDIR"
 
 docker compose up --build --detach --wait
@@ -66,9 +68,10 @@ MON_PID=$!
 
 echo "== Прогон A: $RATE spm, $DURATION с, зерно $SEED"
 A_FROM=$(iso)
+# граница окна — момент окончания нагрузки, без паузы на доотправку span'ов
 "$JAVA" -jar "$GENERATOR" --sessions-per-minute "$RATE" --duration-seconds "$DURATION" --seed "$SEED" >/dev/null
-sleep "$SETTLE"
 A_TO=$(iso)
+sleep "$SETTLE"
 ID_A=$(build_profile "load-${RATE}-a" "$A_FROM" "$A_TO" | tail -1)
 [[ -n "$ID_A" ]] || { echo "Профиль A не сохранился" >&2; exit 1; }
 echo "Профиль A: id=$ID_A"
@@ -82,8 +85,8 @@ docker compose restart gateway catalog-service order-service >/dev/null
 docker compose up --detach --wait >/dev/null
 B_FROM=$(iso)
 (cd "$OUTDIR/plan-b" && "$JMETER" -f -n -t test-plan.jmx -l run.jtl -Jduration="$DURATION" >/dev/null 2>&1)
-sleep "$SETTLE"
 B_TO=$(iso)
+sleep "$SETTLE"
 ID_B=$(build_profile "load-${RATE}-b" "$B_FROM" "$B_TO" | tail -1)
 [[ -n "$ID_B" ]] || { echo "Профиль B не сохранился" >&2; exit 1; }
 echo "Профиль B: id=$ID_B"

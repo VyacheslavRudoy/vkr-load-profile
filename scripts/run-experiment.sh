@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Эксперимент целиком: прогон A (генератор), построение профиля, генерация
 # плана B, прогон B и ручного плана C в JMeter, сравнение с эталоном.
-# Результаты — в results/. Параметры можно переопределить:
-#   DURATION=60 RATE=12 SEED=31 scripts/run-experiment.sh
+# Результаты — в $OUTDIR (по умолчанию results/), параметры можно переопределить:
+#   DURATION=60 RATE=12 SEED=31 OUTDIR=results/seed-31 scripts/run-experiment.sh
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -11,6 +11,7 @@ DURATION="${DURATION:-300}"
 RATE="${RATE:-12}"
 SEED="${SEED:-31}"
 SETTLE=30
+OUTDIR="${OUTDIR:-results}"
 DB_URL="${DB_URL:-jdbc:postgresql://localhost:15432/profile}"
 DB_USER="${DB_USER:-postgres}"
 DB_PASSWORD="${DB_PASSWORD:-postgres}"
@@ -49,6 +50,8 @@ if [[ ! -f $PROFILER || ! -f $GENERATOR ]]; then
   exit 1
 fi
 
+# Границы окна — моменты старта и окончания нагрузки: пауза на доотправку
+# span'ов в окно не входит, иначе она занижает интенсивность профиля.
 iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 build_profile() { # $1 имя, $2 from, $3 to
@@ -61,43 +64,43 @@ build_profile() { # $1 имя, $2 from, $3 to
   echo "$out" | grep -ao 'id=[0-9]*' | head -1 | cut -d= -f2
 }
 
-mkdir -p results
+mkdir -p results "$OUTDIR"
 docker compose up --build --detach --wait
 trap 'docker compose down' EXIT
 
 echo "== Прогон A: генератор $RATE сессий/мин, $DURATION с, зерно $SEED"
 A_FROM=$(iso)
 "$JAVA" -jar "$GENERATOR" --sessions-per-minute "$RATE" --duration-seconds "$DURATION" --seed "$SEED"
-sleep "$SETTLE"
 A_TO=$(iso)
+sleep "$SETTLE"
 ID_A=$(build_profile run-a "$A_FROM" "$A_TO" | tail -1)
 if [[ -z "$ID_A" ]]; then echo "Профиль A не сохранился — проверьте Jaeger" >&2; exit 1; fi
 echo "Профиль A: id=$ID_A"
 
 echo "== План B из профиля A"
 "$JAVA" -jar "$PROFILER" generate --profile-id "$ID_A" \
-  --host localhost --port 18080 --out results/plan-b \
+  --host localhost --port 18080 --out "$OUTDIR/plan-b" \
   --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD"
 
 echo "== Прогон B: сгенерированный план"
 docker compose restart gateway catalog-service order-service >/dev/null
 docker compose up --detach --wait >/dev/null
 B_FROM=$(iso)
-(cd results/plan-b && "$JMETER" -f -n -t test-plan.jmx -l run.jtl -Jduration="$DURATION" >/dev/null)
-sleep "$SETTLE"
+(cd "$OUTDIR/plan-b" && "$JMETER" -f -n -t test-plan.jmx -l run.jtl -Jduration="$DURATION" >/dev/null)
 B_TO=$(iso)
+sleep "$SETTLE"
 ID_B=$(build_profile run-b "$B_FROM" "$B_TO" | tail -1)
 echo "Профиль B: id=$ID_B"
 
 echo "== Прогон C: ручной план"
 docker compose restart gateway catalog-service order-service >/dev/null
 docker compose up --detach --wait >/dev/null
-mkdir -p results/plan-c
-cp docs/experiment/plan-c/* results/plan-c/
+mkdir -p "$OUTDIR/plan-c"
+cp docs/experiment/plan-c/* "$OUTDIR/plan-c/"
 C_FROM=$(iso)
-(cd results/plan-c && "$JMETER" -f -n -t plan-c.jmx -l run.jtl -Jduration="$DURATION" >/dev/null)
-sleep "$SETTLE"
+(cd "$OUTDIR/plan-c" && "$JMETER" -f -n -t plan-c.jmx -l run.jtl -Jduration="$DURATION" >/dev/null)
 C_TO=$(iso)
+sleep "$SETTLE"
 ID_C=$(build_profile run-c "$C_FROM" "$C_TO" | tail -1)
 echo "Профиль C: id=$ID_C"
 
@@ -106,9 +109,12 @@ REF_OUT=$("$JAVA" -jar "$PROFILER" load-profile --file docs/experiment/reference
   --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD")
 ID_REF=$(echo "$REF_OUT" | grep -ao 'id=[0-9]*' | head -1 | cut -d= -f2)
 
+# точность самого профилировщика: эталон против профиля A, до генерации плана
+"$JAVA" -jar "$PROFILER" compare --first "$ID_REF" --second "$ID_A" \
+  --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD" | tee "$OUTDIR/compare-a.txt"
 "$JAVA" -jar "$PROFILER" compare --first "$ID_REF" --second "$ID_B" \
-  --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD" | tee results/compare-b.txt
+  --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD" | tee "$OUTDIR/compare-b.txt"
 "$JAVA" -jar "$PROFILER" compare --first "$ID_REF" --second "$ID_C" \
-  --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD" | tee results/compare-c.txt
+  --db-url "$DB_URL" --db-user "$DB_USER" --db-password "$DB_PASSWORD" | tee "$OUTDIR/compare-c.txt"
 
-echo "== Готово: results/compare-b.txt, results/compare-c.txt"
+echo "== Готово: $OUTDIR/compare-a.txt, compare-b.txt, compare-c.txt"

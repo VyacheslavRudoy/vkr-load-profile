@@ -1,28 +1,41 @@
 #!/usr/bin/env bash
-# Запускает все тесты плана последовательно. Каждый тест ждёт завершения
-# предыдущего, стенд перезапускается между ними.
-set -euo pipefail
+# Запускает все прогоны последовательно: эксперимент с тремя зёрнами
+# генератора, нагрузочные прогоны, получасовой прогон и замер времени команд.
+# Каждый прогон ждёт завершения предыдущего, стенд перезапускается между ними;
+# результаты разных прогонов лежат раздельно.
+set -uo pipefail
 cd "$(dirname "$0")/.."
 
-echo "===== ТЕСТ 1b: повторность seed 83, 12 spm"
-SEED=83 RATE=12 DURATION=300 scripts/run-experiment.sh \
-  > results/repetition-seed83.log 2>&1
-echo "exit=$?" > results/repetition-seed83-exit.txt
+# $1 — каталог результатов, остальное — команда. Код выхода — в exit.txt:
+# неудача одного прогона не останавливает остальные.
+run() {
+  local out=$1
+  shift
+  mkdir -p "$out"
+  if "$@" > "$out/test.log" 2>&1; then
+    echo "exit=0" > "$out/exit.txt"
+  else
+    echo "exit=$?" > "$out/exit.txt"
+    echo "Прогон $out завершился с ошибкой — см. $out/test.log" >&2
+  fi
+}
 
-echo "===== ТЕСТ 2a: нагрузка 24 spm"
-RATE=24 DURATION=300 scripts/run-load-test.sh \
-  > results/load-24spm/test.log 2>&1 || true
+for seed in 31 47 83; do
+  echo "== Эксперимент: 12 сессий/мин, зерно $seed"
+  run "results/seed-$seed" env "SEED=$seed" RATE=12 DURATION=300 \
+    "OUTDIR=results/seed-$seed" scripts/run-experiment.sh
+done
 
-echo "===== ТЕСТ 2b: нагрузка 48 spm"
-RATE=48 DURATION=300 scripts/run-load-test.sh \
-  > results/load-48spm/test.log 2>&1 || true
+for rate in 24 48 96 192 384; do
+  echo "== Нагрузка: $rate сессий/мин"
+  run "results/load-${rate}spm" env "RATE=$rate" DURATION=300 scripts/run-load-test.sh
+done
 
-echo "===== ТЕСТ 2c: нагрузка 96 spm"
-RATE=96 DURATION=300 scripts/run-load-test.sh \
-  > results/load-96spm/test.log 2>&1 || true
+echo "== Получасовой прогон: 48 сессий/мин"
+run results/soak-48spm env RATE=48 DURATION=1800 \
+  OUTDIR=results/soak-48spm scripts/run-load-test.sh
 
-echo "===== ТЕСТ 2d: нагрузка 192 spm"
-RATE=192 DURATION=300 scripts/run-load-test.sh \
-  > results/load-192spm/test.log 2>&1 || true
+echo "== Время команд: 96 сессий/мин"
+run results/perf-96spm env RATE=96 DURATION=300 scripts/time-commands.sh
 
-echo "===== ВСЕ ТЕСТЫ ЗАВЕРШЕНЫ"
+echo "== ВСЕ ПРОГОНЫ ЗАВЕРШЕНЫ"
