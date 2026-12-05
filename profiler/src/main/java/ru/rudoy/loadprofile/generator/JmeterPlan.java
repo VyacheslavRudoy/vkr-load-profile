@@ -2,9 +2,18 @@ package ru.rudoy.loadprofile.generator;
 
 import java.util.List;
 
-/** План теста: цель, параметры нагрузки, фидеры и последовательности операций с весами. */
+/**
+ * План теста: цель, параметры нагрузки, фидеры и последовательности операций с весами.
+ * Веса определяют расписание сессий: какой поток какую последовательность выполняет.
+ */
 public record JmeterPlan(String host, int port, LoadShape load,
                          List<Feeder> feeders, List<Sequence> sequences) {
+
+    /**
+     * Переменная плана, по которой поток узнаёт свою последовательность.
+     * Зарезервирована: фидер или экстракция с таким именем меняли бы выбор по ходу сессии.
+     */
+    public static final String SESSION_TYPE_VARIABLE = "sessionType";
 
     public JmeterPlan {
         if (host == null || host.isBlank()) {
@@ -21,6 +30,36 @@ public record JmeterPlan(String host, int port, LoadShape load,
         if (sequences.isEmpty()) {
             throw new IllegalArgumentException("plan needs at least one sequence");
         }
+        // поток выбирает последовательность по имени, поэтому имена уникальны
+        // и не выглядят как номер по порядку или метка простоя
+        var names = new java.util.HashSet<String>();
+        for (Sequence sequence : sequences) {
+            if (!names.add(sequence.name())) {
+                throw new IllegalArgumentException("sequence names must be unique: " + sequence.name());
+            }
+            if (sequence.name().equals(SessionSchedule.IDLE) || sequence.name().matches("\\d+")) {
+                throw new IllegalArgumentException(
+                        "sequence name must not be a number or the idle mark: " + sequence.name());
+            }
+            for (HttpRequest step : sequence.steps()) {
+                for (HttpRequest.Extraction extraction : step.extractions()) {
+                    if (extraction.variable().equals(SESSION_TYPE_VARIABLE)) {
+                        throw new IllegalArgumentException(
+                                "variable is reserved by the plan: " + extraction.variable());
+                    }
+                }
+            }
+        }
+        for (Feeder feeder : feeders) {
+            if (feeder.name().equals(SESSION_TYPE_VARIABLE)) {
+                throw new IllegalArgumentException("variable is reserved by the plan: " + feeder.name());
+            }
+        }
+    }
+
+    /** Последовательность для каждого потока, по строке на поток (файл {@code sessionType.csv}). */
+    public List<String> sessionTypes() {
+        return SessionSchedule.of(sequences, load.threads()).types();
     }
 
     /** Фидер: значения одного параметра, построчно в CSV-файле с именем переменной. */

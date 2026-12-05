@@ -42,6 +42,40 @@ class JmeterPlanWriterTest {
         assertThat(files).containsKeys("category.csv", "customerId.csv", "quantity.csv");
         assertThat(files.get("category.csv")).isEqualTo("books\nelectronics\nsport\n");
         assertThat(files.get("customerId.csv")).isEqualTo("5\n8\n");
+        assertThat(files.get("sessionType.csv")).isEqualTo("Полная покупка\n".repeat(3));
+    }
+
+    @Test
+    void planAssignsOneSequencePerThread() {
+        // три потока, три равные последовательности: по одной на поток
+        assertThat(writer.csvFiles(sequencesPlan()).get("sessionType.csv"))
+                .isEqualTo("Полная покупка\nПросмотр с товаром\nБыстрый просмотр\n");
+    }
+
+    @Test
+    void rejectsReservedNamesAndAmbiguousSequenceNames() {
+        assertThatThrownBy(() -> new JmeterPlan("localhost", 8081, load(),
+                List.of(new JmeterPlan.Feeder(JmeterPlan.SESSION_TYPE_VARIABLE, List.of("1"))),
+                List.of(new JmeterPlan.Sequence("Покупка", 1.0, List.of(request("GET", "/"))))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("reserved");
+        assertThatThrownBy(() -> planOf(new JmeterPlan.Sequence("7", 1.0, List.of(request("GET", "/")))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("number");
+        assertThatThrownBy(() -> planOf(new JmeterPlan.Sequence(SessionSchedule.IDLE, 1.0,
+                List.of(request("GET", "/")))))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new JmeterPlan("localhost", 8081, load(), List.of(), List.of(
+                new JmeterPlan.Sequence("Одинаковая", 0.5, List.of(request("GET", "/"))),
+                new JmeterPlan.Sequence("Одинаковая", 0.5, List.of(request("GET", "/"))))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("unique");
+        assertThatThrownBy(() -> new JmeterPlan("localhost", 8081, load(), List.of(), List.of(
+                new JmeterPlan.Sequence("Покупка", 1.0, List.of(new JmeterPlan.HttpRequest(
+                        "POST", "/api/orders", List.of(), List.of(new JmeterPlan.HttpRequest.Extraction(
+                                JmeterPlan.SESSION_TYPE_VARIABLE, "$.id"))))))))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("reserved");
     }
 
     @Test
@@ -112,6 +146,10 @@ class JmeterPlanWriterTest {
                                 List.of()),
                         request("POST", "/api/orders/${uuid}/checkout"),
                         request("GET", "/api/orders/${uuid}")))));
+    }
+
+    private static JmeterPlan planOf(JmeterPlan.Sequence sequence) {
+        return new JmeterPlan("localhost", 8081, load(), List.of(), List.of(sequence));
     }
 
     private static JmeterPlan.HttpRequest request(String method, String path) {

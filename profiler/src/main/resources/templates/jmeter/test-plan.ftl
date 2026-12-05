@@ -37,13 +37,24 @@
       </CSVDataSet>
       <hashTree/>
 </#list>
-<#list sequences as sequence>
-      <ThroughputController guiclass="ThroughputControllerGui" testclass="ThroughputController" testname="${sequence.name?xml}" enabled="true">
-        <boolProp name="ThroughputController.perIteration">false</boolProp>
-        <intProp name="ThroughputController.style">1</intProp>
-        <stringProp name="ThroughputController.percent">${(sequence.weight * 100)?string("0.##")}</stringProp>
-      </ThroughputController>
+      <#-- веса последовательностей назначаются заранее, по строке на поток: контроллер
+         пропускной способности решает по каждой последовательности независимо и не
+         даёт ровно одну цепочку на поток -->
+      <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Тип сессии" enabled="true">
+        <stringProp name="filename">sessionType.csv</stringProp>
+        <stringProp name="fileEncoding">UTF-8</stringProp>
+        <stringProp name="variableNames">sessionType</stringProp>
+        <boolProp name="ignoreFirstLine">false</boolProp>
+        <boolProp name="recycle">true</boolProp>
+        <boolProp name="stopThread">false</boolProp>
+        <stringProp name="shareMode">shareMode.all</stringProp>
+      </CSVDataSet>
+      <hashTree/>
+      <SwitchController guiclass="SwitchControllerGui" testclass="SwitchController" testname="Тип сессии" enabled="true">
+        <stringProp name="SwitchController.value">${r"${sessionType}"}</stringProp>
+      </SwitchController>
       <hashTree>
+<#list sequences as sequence>
         <TransactionController guiclass="TransactionControllerGui" testclass="TransactionController" testname="${sequence.name?xml}" enabled="true">
           <boolProp name="TransactionController.includeTimers">false</boolProp>
           <boolProp name="TransactionController.parent">true</boolProp>
@@ -91,8 +102,8 @@
     </#if>
   </#list>
         </hashTree>
-      </hashTree>
 </#list>
+      </hashTree>
       <GaussianRandomTimer guiclass="GaussianRandomTimerGui" testclass="GaussianRandomTimer" testname="Пауза пользователя" enabled="true">
         <stringProp name="ConstantTimer.delay">${timerDelayMs}</stringProp>
         <stringProp name="RandomTimer.range">${timerDeviationMs?string("0.##")}</stringProp>

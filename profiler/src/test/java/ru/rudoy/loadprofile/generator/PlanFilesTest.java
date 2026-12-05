@@ -32,10 +32,15 @@ class PlanFilesTest {
 
         List<Path> written = new PlanFiles().write(plan, directory);
 
-        assertThat(written).hasSize(2);
+        assertThat(written).hasSize(3);
         assertThat(Files.readString(directory.resolve("test-plan.jmx")))
                 .startsWith("<?xml version=\"1.0\" encoding=\"UTF-8\"?>")
-                .contains("<stringProp name=\"HTTPSampler.domain\">localhost</stringProp>");
+                .contains("<stringProp name=\"HTTPSampler.domain\">localhost</stringProp>")
+                // веса в плане — назначение по потокам, а не контроллер пропускной способности
+                .contains("<stringProp name=\"SwitchController.value\">${sessionType}</stringProp>")
+                .doesNotContain("ThroughputController");
         assertThat(Files.readString(directory.resolve("category.csv"))).isEqualTo("books\nsport\n");
+        assertThat(Files.readString(directory.resolve("sessionType.csv")))
+                .isEqualTo("Быстрый просмотр\n".repeat(6));
     }
 }

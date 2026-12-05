@@ -25,11 +25,19 @@
       <stringProp name="ThreadGroup.on_sample_error">continue</stringProp>
     </ThreadGroup>
     <hashTree>
-      <ThroughputController guiclass="ThroughputControllerGui" testclass="ThroughputController" testname="Быстрый просмотр" enabled="true">
-        <boolProp name="ThroughputController.perIteration">false</boolProp>
-        <intProp name="ThroughputController.style">1</intProp>
-        <stringProp name="ThroughputController.percent">100</stringProp>
-      </ThroughputController>
+      <CSVDataSet guiclass="TestBeanGUI" testclass="CSVDataSet" testname="Тип сессии" enabled="true">
+        <stringProp name="filename">sessionType.csv</stringProp>
+        <stringProp name="fileEncoding">UTF-8</stringProp>
+        <stringProp name="variableNames">sessionType</stringProp>
+        <boolProp name="ignoreFirstLine">false</boolProp>
+        <boolProp name="recycle">true</boolProp>
+        <boolProp name="stopThread">false</boolProp>
+        <stringProp name="shareMode">shareMode.all</stringProp>
+      </CSVDataSet>
+      <hashTree/>
+      <SwitchController guiclass="SwitchControllerGui" testclass="SwitchController" testname="Тип сессии" enabled="true">
+        <stringProp name="SwitchController.value">${sessionType}</stringProp>
+      </SwitchController>
       <hashTree>
         <TransactionController guiclass="TransactionControllerGui" testclass="TransactionController" testname="Быстрый просмотр" enabled="true">
           <boolProp name="TransactionController.includeTimers">false</boolProp>

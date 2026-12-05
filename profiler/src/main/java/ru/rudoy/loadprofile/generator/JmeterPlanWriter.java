@@ -70,12 +70,17 @@ public final class JmeterPlanWriter {
         }
     }
 
-    /** CSV-файлы фидеров: имя файла — содержимое, по одному значению в строке. */
+    /**
+     * CSV-файлы плана: фидеры и типы сессий. Имя файла — переменная, по одному
+     * значению в строке; в файле типов строка соответствует потоку.
+     */
     public Map<String, String> csvFiles(JmeterPlan plan) {
         Map<String, String> files = new java.util.LinkedHashMap<>();
         for (JmeterPlan.Feeder feeder : plan.feeders()) {
             files.put(feeder.name() + ".csv", String.join("\n", feeder.values()) + "\n");
         }
+        files.put(JmeterPlan.SESSION_TYPE_VARIABLE + ".csv",
+                String.join("\n", plan.sessionTypes()) + "\n");
         return files;
     }
 }

@@ -6,6 +6,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import ru.rudoy.loadprofile.model.LoadProfile;
 import ru.rudoy.loadprofile.model.Operation;
 import ru.rudoy.loadprofile.model.ParameterSource;
@@ -29,14 +30,16 @@ public final class JmeterPlans {
             operations.put(operation.ref(), operation);
         }
         Map<String, List<ParameterSpec>> specsByOperation = new HashMap<>();
-        Map<String, List<JmeterPlan.HttpRequest.Extraction>> extractionsBySource = new HashMap<>();
+        // один ответ нередко служит источником одного параметра для нескольких
+        // операций: одинаковые экстракторы попадают в план один раз
+        Map<String, Set<JmeterPlan.HttpRequest.Extraction>> extractionsBySource = new HashMap<>();
         // значения фидеров с одинаковым именем объединяются: CSV-файл один на переменную
         Map<String, LinkedHashSet<String>> feederValues = new LinkedHashMap<>();
         for (ParameterSpec spec : profile.parameters()) {
             specsByOperation.computeIfAbsent(spec.operationRef(), ref -> new ArrayList<>()).add(spec);
             if (spec.source() == ParameterSource.CORRELATED) {
                 extractionsBySource
-                        .computeIfAbsent(spec.correlation().sourceOperationRef(), ref -> new ArrayList<>())
+                        .computeIfAbsent(spec.correlation().sourceOperationRef(), ref -> new LinkedHashSet<>())
                         .add(new JmeterPlan.HttpRequest.Extraction(spec.name(), spec.correlation().jsonPath()));
             } else {
                 feederValues.computeIfAbsent(spec.name(), name -> new LinkedHashSet<>())
@@ -55,7 +58,7 @@ public final class JmeterPlans {
                 steps.add(requestOf(operations.get(ref), ref,
                         specsByOperation.getOrDefault(ref, List.of()), extractionsBySource));
             }
-            sequences.add(new JmeterPlan.Sequence("Последовательствие " + number++,
+            sequences.add(new JmeterPlan.Sequence("Последовательность " + number++,
                     profileSequence.weight(), steps));
         }
         LoadShape load = LoadShape.from(profile.arrivalRate(), profile.sourceWindow(), profile.thinkTime());
@@ -64,7 +67,7 @@ public final class JmeterPlans {
 
     private static JmeterPlan.HttpRequest requestOf(Operation operation, String ref,
                                                     List<ParameterSpec> specs,
-                                                    Map<String, List<JmeterPlan.HttpRequest.Extraction>> extractionsBySource) {
+                                                    Map<String, Set<JmeterPlan.HttpRequest.Extraction>> extractionsBySource) {
         String path = operation.pathTemplate();
         List<JmeterPlan.HttpRequest.Query> query = new ArrayList<>();
         for (ParameterSpec spec : specs) {
@@ -83,6 +86,6 @@ public final class JmeterPlans {
             }
         }
         return new JmeterPlan.HttpRequest(operation.method(), path, query,
-                extractionsBySource.getOrDefault(ref, List.of()));
+                List.copyOf(extractionsBySource.getOrDefault(ref, Set.of())));
     }
 }

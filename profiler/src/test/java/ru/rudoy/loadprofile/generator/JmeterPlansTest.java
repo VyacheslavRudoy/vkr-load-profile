@@ -46,6 +46,8 @@ class JmeterPlansTest {
 
         assertThat(plan.load().threads()).isEqualTo(6);
         assertThat(plan.load().timer().constantDelayMs()).isEqualTo(2000);
+        assertThat(plan.sequences().get(0).name()).isEqualTo("Последовательность 1");
+        assertThat(plan.sessionTypes()).containsOnly("Последовательность 1").hasSize(6);
     }
 
     @Test
@@ -86,6 +88,34 @@ class JmeterPlansTest {
         assertThat(plan.feeders()).hasSize(1);
         assertThat(plan.feeders().get(0).name()).isEqualTo("productId");
         assertThat(plan.feeders().get(0).values()).containsExactly("7", "12", "23");
+    }
+
+    @Test
+    void putsIdenticalExtractorOnce() {
+        // один ответ служит источником одного параметра для двух операций
+        Instant from = Instant.parse("2026-10-27T10:00:00Z");
+        LoadProfile profile = new LoadProfile(null, "два uuid", Instant.parse("2026-10-27T11:00:00Z"),
+                new TimeWindow(from, from.plusSeconds(60)),
+                List.of(new Operation("POST", "/api/orders", 1, 0.5),
+                        new Operation("POST", "/api/orders/{uuid}/items", 1, 0.5),
+                        new Operation("POST", "/api/orders/{uuid}/checkout", 1, 0.5)),
+                List.of(new ru.rudoy.loadprofile.model.Sequence(List.of(
+                        "POST /api/orders", "POST /api/orders/{uuid}/items",
+                        "POST /api/orders/{uuid}/checkout"), 1, 1.0)),
+                new ArrivalRate(6.0, List.of()),
+                new ThinkTimeStats(2000, 2800, 1000, 3000),
+                List.of(
+                        new ParameterSpec("uuid", "POST /api/orders/{uuid}/items",
+                                ParameterSource.CORRELATED,
+                                new ParameterSpec.Correlation("POST /api/orders", "$.id"), List.of()),
+                        new ParameterSpec("uuid", "POST /api/orders/{uuid}/checkout",
+                                ParameterSource.CORRELATED,
+                                new ParameterSpec.Correlation("POST /api/orders", "$.id"), List.of())));
+
+        JmeterPlan plan = JmeterPlans.from(profile, "localhost", 8080);
+
+        assertThat(plan.sequences().get(0).steps().get(0).extractions()).containsExactly(
+                new JmeterPlan.HttpRequest.Extraction("uuid", "$.id"));
     }
 
     private static LoadProfile profile() {

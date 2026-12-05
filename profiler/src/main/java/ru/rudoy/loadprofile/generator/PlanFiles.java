@@ -6,7 +6,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Выписывает план теста и CSV-файлы фидеров в каталог. */
+/** Выписывает план теста и его CSV-файлы (фидеры и типы сессий) в каталог. */
 public final class PlanFiles {
 
     private final JmeterPlanWriter writer = new JmeterPlanWriter();
