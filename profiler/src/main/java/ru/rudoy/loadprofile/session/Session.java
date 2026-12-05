@@ -19,9 +19,12 @@ public record Session(String sessionId, List<Trace> traces) {
             throw new IllegalArgumentException("sessionId must not be blank");
         }
         if (traces == null || traces.isEmpty()) {
-            throw new IllegalArgumentException("a session consists of at least one trace");
+            throw new IllegalArgumentException(
+                    "a session consists of at least one trace");
         }
-        traces = traces.stream().sorted(Comparator.comparing(Session::startOf)).toList();
+        traces = traces.stream()
+                .sorted(Comparator.comparing(Session::startOf))
+                .toList();
     }
 
     /**
@@ -34,7 +37,8 @@ public record Session(String sessionId, List<Trace> traces) {
         for (int i = 1; i < traces.size(); i++) {
             Span previous = root(traces.get(i - 1));
             Span next = root(traces.get(i));
-            Duration pause = Duration.between(previous.endTime(), next.startTime());
+            Duration pause =
+                    Duration.between(previous.endTime(), next.startTime());
             pauses.add(pause.isNegative() ? Duration.ZERO : pause);
         }
         return List.copyOf(pauses);
@@ -45,7 +49,7 @@ public record Session(String sessionId, List<Trace> traces) {
     }
 
     private static Span root(Trace trace) {
-        return trace.rootSpan().orElseThrow(() ->
-                new IllegalArgumentException("trace " + trace.traceId() + " has no root span"));
+        return trace.rootSpan().orElseThrow(() -> new IllegalArgumentException(
+                "trace " + trace.traceId() + " has no root span"));
     }
 }
