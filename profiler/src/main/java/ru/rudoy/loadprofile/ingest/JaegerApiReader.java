@@ -25,7 +25,7 @@ import java.util.List;
  * повторяет запрос с ним. Ответ приходит в конверте {@code result} — класс
  * снимает его и отдаёт содержимое готовому {@link OtlpJsonReader}.
  */
-public final class JaegerApiReader {
+public final class JaegerApiReader implements TraceSource {
 
     private final HttpClient http = HttpClient.newHttpClient();
     private final ObjectMapper json = new ObjectMapper();
@@ -40,6 +40,7 @@ public final class JaegerApiReader {
     }
 
     /** Выгружает все спаны трасс, попадающих в окно. Пустое окно — пустой список. */
+    @Override
     public List<Span> fetch(TimeWindow window) {
         List<Span> spans = new ArrayList<>();
         String pageToken = null;

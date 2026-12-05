@@ -9,6 +9,7 @@ import picocli.CommandLine.Option;
 import ru.rudoy.loadprofile.builder.ProfilePipeline;
 import ru.rudoy.loadprofile.ingest.JaegerApiReader;
 import ru.rudoy.loadprofile.ingest.Span;
+import ru.rudoy.loadprofile.ingest.TraceSource;
 import ru.rudoy.loadprofile.ingest.TimeWindow;
 import ru.rudoy.loadprofile.model.LoadProfile;
 import ru.rudoy.loadprofile.session.SessionStrategyType;
@@ -58,7 +59,8 @@ class BuildProfileCommand implements Callable<Integer> {
     @Override
     public Integer call() {
         TimeWindow window = new TimeWindow(from, to);
-        List<Span> spans = new JaegerApiReader(jaeger).fetch(window);
+        TraceSource source = new JaegerApiReader(jaeger);
+        List<Span> spans = source.fetch(window);
         LoadProfile profile = pipeline.build(spans, name, strategy, topSequences, window);
         LoadProfile saved = ProfileDatabase.open(dbUrl, dbUser, dbPassword).save(profile);
         System.out.printf("Профиль сохранён: id=%d, имя=%s, операций=%d, последовательностей=%d%n",
