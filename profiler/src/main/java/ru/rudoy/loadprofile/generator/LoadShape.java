@@ -50,7 +50,9 @@ public record LoadShape(int threads, long rampSeconds, Timer timer) {
         // длина окна в секундах с долями: обрезание до целых искажает число
         // сессий коротких окон (20.8 с против 21 с дают 6 потоков вместо 7)
         double windowSeconds = Duration.between(window.from(), window.to()).toNanos() / 1e9;
-        int threads = (int) Math.ceil(rate.sessionsPerMinute() * windowSeconds / 60.0);
+        // произведение интенсивности на длину окна равно числу сессий только в точной
+        // арифметике: в double выходит и 61.00000000000001, и ceil добавляет лишний поток
+        int threads = (int) Math.ceil(rate.sessionsPerMinute() * windowSeconds / 60.0 - 1e-9);
         double deviation = (thinkTime.p90Ms() - thinkTime.medianMs()) / 1.2816;
         return new LoadShape(Math.max(threads, 1), Math.max(Math.round(windowSeconds), 1),
                 new Timer(thinkTime.medianMs(), Math.max(deviation, 0)));

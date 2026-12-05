@@ -42,6 +42,21 @@ class LoadShapeTest {
     }
 
     @Test
+    void roundingNoiseDoesNotAddAThread() {
+        // 61 сессия за окно в 73 с: в профиле интенсивность равна 50.136986301369866,
+        // и её произведение на длину окна в double даёт 61.00000000000001
+        Instant from = Instant.parse("2026-12-05T04:12:37Z");
+        Instant to = Instant.parse("2026-12-05T04:13:50Z");
+
+        LoadShape shape = LoadShape.from(
+                new ArrivalRate(50.136986301369866, List.of()),
+                new TimeWindow(from, to),
+                new ThinkTimeStats(1873, 2779, 1011, 4151));
+
+        assertThat(shape.threads()).isEqualTo(61);
+    }
+
+    @Test
     void timerDelayIsMedianAndDeviationRecoversSigma() {
         Instant from = Instant.parse("2026-10-03T23:40:54Z");
         Instant to = Instant.parse("2026-10-03T23:41:15Z");
